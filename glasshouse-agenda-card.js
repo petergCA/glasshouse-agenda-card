@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.4.2';
+  const VERSION = '1.5.0';
   const TAG = 'glasshouse-agenda-card';
 
   const REFRESH_MS = 15 * 60000;
@@ -170,7 +170,16 @@
     .vsw .vs[aria-pressed="true"] { color: var(--gh-text); background: color-mix(in srgb, var(--gh-info) 22%, rgba(255,255,255,0.06));
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gh-info) 40%, transparent); }
     .vsw .vs[aria-pressed="true"] b { color: var(--gh-info); }
-    .zone-h:has(.vsw) { height: 26px; }
+    .zone-h:has(.vsw), .zone-h:has(.rf) { height: 26px; }
+    .rf { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer;
+      color: var(--gh-text-2); background: rgba(255,255,255,0.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.05); position: relative; }
+    .rf::after { content: ''; position: absolute; inset: -9px; }
+    .rf ha-icon { --mdc-icon-size: 16px; display: inline-flex; }
+    .rf:hover { color: var(--gh-text); }
+    .rf:focus-visible { outline: 2px solid var(--gh-info); outline-offset: 2px; }
+    .rf.busy { color: var(--gh-info); } .rf.busy ha-icon { animation: gh-spin 1s linear infinite; }
+    @keyframes gh-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .rf.busy ha-icon { animation: none; } }
     .zone-h .aside { font-size: 11px; font-weight: 600; color: var(--gh-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
     .cal { container: gh-cal / inline-size; min-width: 0; }
     .deliv { min-width: 0; }
@@ -547,6 +556,13 @@
       return { entity: o.entity, name: o.name ? String(o.name) : null, color: colorOf(o.color, i),
         icon: typeof o.icon === 'string' ? o.icon : null, idx: i };
     });
+    const refreshOf = (v) => {
+      const o = typeof v === 'string' ? { action: v } : v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+      if (!o) return null;
+      const a = String(o.action || o.service || '');
+      if (!/^[a-z_0-9]+\.[a-z_0-9]+$/.test(a)) throw new Error(`${TAG}: deliveries "refresh" needs an action like parcelapp.refresh`);
+      return { domain: a.split('.')[0], service: a.split('.')[1], data: o.data && typeof o.data === 'object' ? { ...o.data } : {} };
+    };
     let deliveries = null;
     if (config.deliveries) {
       const d = typeof config.deliveries === 'string' ? { entity: config.deliveries } : config.deliveries;
@@ -561,6 +577,8 @@
         // carrier_icons: 'parcelapp' (logos the ParcelApp integration serves) or {carrier_code: image url}
         logos: d.carrier_icons === 'parcelapp' ? 'parcelapp'
           : (d.carrier_icons && typeof d.carrier_icons === 'object' && !Array.isArray(d.carrier_icons) ? { ...d.carrier_icons } : null),
+        // refresh: an action like 'parcelapp.refresh' (or {action, data}). Set → a refresh button appears in the Deliveries header
+        refresh: refreshOf(d.refresh),
       };
     }
     const counts = toList(config.counts).map((c, i) => {
@@ -984,6 +1002,21 @@
         E.vsw = h('div', { class: 'vsw', role: 'group', 'aria-label': 'Show deliveries' }, [mk('today', 'Today'), mk('all', 'All')]);
         dz.append(E.vsw);
       }
+      E.rf = null;
+      if (c.deliveries && c.deliveries.refresh) {
+        const rf = c.deliveries.refresh;
+        E.rf = h('button', { class: 'rf', type: 'button', 'aria-label': 'Refresh deliveries', title: 'Refresh deliveries' }, [icon('mdi:refresh')]);
+        E.rf.addEventListener('click', (e) => {
+          e.stopPropagation(); if (E.rf.classList.contains('busy')) return;
+          const st = (this._hass.states || {})[c.deliveries.entity]; this._rfFrom = st ? st.last_updated : null;
+          E.rf.classList.add('busy'); clearTimeout(this._rfT); this._rfT = setTimeout(() => E.rf.classList.remove('busy'), 15000);
+          // the action returns once the refresh is done (data that didn't change gives no new state), so stop then; shortest spin 0.7 s
+          const t0 = Date.now(); const stop = () => setTimeout(() => { E.rf.classList.remove('busy'); clearTimeout(this._rfT); }, Math.max(0, 700 - (Date.now() - t0)));
+          Promise.resolve(this._hass.callService(rf.domain, rf.service, rf.data)).then(stop, (err) => { this._warn(err); stop(); });
+          this.dispatchEvent(new CustomEvent('haptic', { detail: 'light', bubbles: true, composed: true }));
+        });
+        dz.append(E.rf);
+      }
       E.deliv = h('section', { class: 'deliv', 'aria-label': c.deliveries ? c.deliveries.name : 'Deliveries' }, [dz, E.plist]);
 
       E.range = h('span', { class: 'aside' });
@@ -1088,6 +1121,8 @@
       const now = this._now();
       if (!c.deliveries) { this._delivN = 0; this._delivStats = null; this._layoutClasses(); this._renderHead(); return; }
       const st = (this._hass.states || {})[c.deliveries.entity];
+      // refresh button: stop spinning once fresh data arrives
+      if (E.rf && E.rf.classList.contains('busy') && st && st.last_updated !== this._rfFrom) { E.rf.classList.remove('busy'); clearTimeout(this._rfT); }
       const { items } = readDeliveries(st, c.deliveries, now);
       const active = items.filter((x) => x.s.kind !== 'delivered');
       this._delivStats = {

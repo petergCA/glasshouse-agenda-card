@@ -79,7 +79,7 @@ async function setup(mockOpts, configPatch, clock) {
     eq(H.normConfig({ calendars: ['calendar.a'], days: 99, max_events: 0 }).days, 31, 'days clamped');
     eq(H.colorOf('#ff00aa'), '#ff00aa', 'CSS colour passes through');
     ok(!/;/.test(H.colorOf('red; background:url(x)')), 'unsafe colour rejected');
-    eq(H.normConfig({ deliveries: 'sensor.p' }).deliveries, { entity: 'sensor.p', attribute: 'deliveries', show_delivered: false, max: 4, name: 'Deliveries', view: null, logos: null }, 'deliveries shorthand + defaults');
+    eq(H.normConfig({ deliveries: 'sensor.p' }).deliveries, { entity: 'sensor.p', attribute: 'deliveries', show_delivered: false, max: 4, name: 'Deliveries', view: null, logos: null, refresh: null }, 'deliveries shorthand + defaults');
     throws(() => H.normConfig({}), /at least one/, 'empty config');
     throws(() => H.normConfig({ calendars: ['sensor.x'] }), /calendars item 1/, 'non-calendar entity');
     throws(() => H.normConfig({ calendars: ['calendar.a'], layout: 'grid' }), /layout/, 'bad layout');
@@ -398,6 +398,32 @@ async function setup(mockOpts, configPatch, clock) {
     ok(!$$('.dnone').length && $$('.day.today .ev').length === 1, 'today with an event: normal row');
     $$ = await run(evs, d(0, 15, 0).getTime(), { always_today: false });
     ok(!$$('.day.today').length, 'always_today: false keeps the old behaviour');
+  }
+
+  console.log('card: deliveries refresh button');
+  {
+    const base = (await setup()).w.GHAgendaMock.demoConfig().deliveries;
+    const ent = typeof base === 'string' ? base : base.entity;
+    const { $, mock } = await setup({}, { deliveries: { ...(typeof base === 'string' ? { entity: base } : base), refresh: 'parcelapp.refresh' } });
+    const calls = []; let done; mock.hass.callService = (d, sv, x) => { calls.push([d, sv, x]); return new Promise((r) => { done = r; }); }; mock.publish(); await sleep(10);
+    ok(!!$('.deliv .zone-h .rf'), 'refresh button in the Deliveries header');
+    $('.rf').click(); await sleep(10);
+    eq(calls, [['parcelapp', 'refresh', {}]], 'tap calls the configured action');
+    ok($('.rf').classList.contains('busy'), 'spins while refreshing');
+    $('.rf').click(); await sleep(10);
+    eq(calls.length, 1, 'a second tap while spinning does nothing');
+    mock.hass.states[ent] = { ...mock.hass.states[ent], last_updated: new Date(Date.now() + 1000).toISOString() }; mock.publish(); await sleep(10);
+    ok(!$('.rf').classList.contains('busy'), 'stops spinning when fresh data arrives');
+    $('.rf').click(); await sleep(10); ok($('.rf').classList.contains('busy'), 'spins again on the next tap');
+    done(); await sleep(800);
+    ok(!$('.rf').classList.contains('busy'), 'stops spinning when the refresh finishes, even with unchanged data');
+  }
+  {
+    const { $ } = await setup();
+    ok(!$('.rf'), 'no refresh button without "refresh"');
+    const base = (await setup()).w.GHAgendaMock.demoConfig().deliveries;
+    const w = makeWindow(); const c = w.document.createElement('glasshouse-agenda-card');
+    throws(() => c.setConfig({ ...w.GHAgendaMock.demoConfig(), deliveries: { ...(typeof base === 'string' ? { entity: base } : base), refresh: 'not an action' } }), /refresh/, 'a bad refresh action is a readable error');
   }
 
   console.log('card: delivered stays, green check');

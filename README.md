@@ -80,6 +80,7 @@ At least one of `calendars`, `deliveries` or `counts` is required.
 | `max` | `4` | How many to show; the rest become "+N more packages on the way". |
 | `default_view` | – | `today` or `all`. When set, a **Today / All** switch (with counts) sits at the right of the header; `today` lists only parcels due or out for delivery today, with a link to the rest. Without it, all parcels show and there is no switch. |
 | `carrier_icons` | – | Carrier logos instead of the status icon: `parcelapp` uses the logos the [ParcelApp integration](https://github.com/petergCA/parcelapp) serves at `/parcelapp/images/` (UPS, USPS, FedEx, Amazon, OnTrac, …; unknown carriers get a box, delivered parcels a check). Or a map of `carrier_code: image URL` (with an optional `default`). A logo that fails to load falls back to the status icon. |
+| `refresh` | – | An action to refresh the delivery list, e.g. `parcelapp.refresh` (or `{action: ..., data: {...}}`). Adds a small refresh button to the Deliveries header; it spins until the refresh is done (at most 15 s). |
 
 Each delivery may have (all optional): `description`, `carrier_code`, `status_code`, `date_expected`
 (`YYYY-MM-DD HH:MM:SS`, local time), `days_to_delivery`, `latest_event`, `delivered`, `tracking_number`,
